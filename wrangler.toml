@@ -1,0 +1,24 @@
+name = "infinite-snap"
+main = "worker/index.ts"
+compatibility_date = "2025-02-24"
+workers_dev = false
+
+routes = [
+  { pattern = "snap.awall.cc", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "infinite-snap"
+database_id = "de6d4b34-be8e-449f-8963-c0061f06b023"
+migrations_dir = "worker/migrations"
+
+[[r2_buckets]]
+binding = "UPLOADS"
+bucket_name = "infinite-snap-uploads"
