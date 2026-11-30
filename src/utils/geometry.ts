@@ -3,7 +3,21 @@ import type { Guide, Point, Rect, ResizeHandle } from '../types'
 export const MIN_ZOOM = 0.08
 export const MAX_ZOOM = 8
 export const SNAP_PX = 6
+export const GRID_SNAP_PX = 4
+export const GRID_BASE = 40
+export const GRID_MIN_SCREEN = 24
 export const MIN_NODE = 24
+
+export function gridStep(zoom: number) {
+  let step = GRID_BASE
+  while (step * zoom < GRID_MIN_SCREEN) step *= 2
+  while (step * zoom > GRID_MIN_SCREEN * 2.4 && step > 10) step /= 2
+  return step
+}
+
+function nearestGrid(value: number, step: number) {
+  return Math.round(value / step) * step
+}
 
 export function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n))
@@ -35,10 +49,29 @@ function edges(r: Rect) {
   }
 }
 
-export function snapMove(moving: Rect, others: Rect[], threshold: number): { dx: number; dy: number; guides: Guide[] } {
+type AxisHit = { dist: number; delta: number; pos: number; hit: boolean }
+
+function emptyHit(): AxisHit {
+  return { dist: Infinity, delta: 0, pos: 0, hit: false }
+}
+
+function consider(hit: AxisHit, edge: number, target: number, threshold: number): AxisHit {
+  const dist = Math.abs(edge - target)
+  if (dist <= threshold && dist < hit.dist) {
+    return { dist, delta: target - edge, pos: target, hit: true }
+  }
+  return hit
+}
+
+export type GridSnap = {
+  step: number
+  threshold: number
+}
+
+function snapAxes(moving: Rect, others: Rect[], objectThreshold: number, grid?: GridSnap): { x: AxisHit; y: AxisHit } {
   const m = edges(moving)
-  let bestX = { dist: threshold, delta: 0, hit: false }
-  let bestY = { dist: threshold, delta: 0, hit: false }
+  let bestX = emptyHit()
+  let bestY = emptyHit()
 
   const xTargets = [0, ...others.flatMap((r) => {
     const e = edges(r)
@@ -50,32 +83,103 @@ export function snapMove(moving: Rect, others: Rect[], threshold: number): { dx:
   })]
 
   for (const mx of [m.left, m.cx, m.right]) {
-    for (const ox of xTargets) {
-      const dist = Math.abs(mx - ox)
-      if (dist < bestX.dist) bestX = { dist, delta: ox - mx, hit: true }
-    }
+    for (const ox of xTargets) bestX = consider(bestX, mx, ox, objectThreshold)
+    if (grid) bestX = consider(bestX, mx, nearestGrid(mx, grid.step), grid.threshold)
   }
   for (const my of [m.top, m.cy, m.bottom]) {
-    for (const oy of yTargets) {
-      const dist = Math.abs(my - oy)
-      if (dist < bestY.dist) bestY = { dist, delta: oy - my, hit: true }
-    }
+    for (const oy of yTargets) bestY = consider(bestY, my, oy, objectThreshold)
+    if (grid) bestY = consider(bestY, my, nearestGrid(my, grid.step), grid.threshold)
   }
 
+  return { x: bestX, y: bestY }
+}
+
+export function snapMove(
+  moving: Rect,
+  others: Rect[],
+  objectThreshold: number,
+  grid?: GridSnap,
+): { dx: number; dy: number; guides: Guide[] } {
+  const hit = snapAxes(moving, others, objectThreshold, grid)
   const snapped: Rect = {
-    x: moving.x + (bestX.hit ? bestX.delta : 0),
-    y: moving.y + (bestY.hit ? bestY.delta : 0),
+    x: moving.x + (hit.x.hit ? hit.x.delta : 0),
+    y: moving.y + (hit.y.hit ? hit.y.delta : 0),
     w: moving.w,
     h: moving.h,
   }
   return {
-    dx: bestX.hit ? bestX.delta : 0,
-    dy: bestY.hit ? bestY.delta : 0,
-    guides: collectGuides(snapped, others, 0.51),
+    dx: hit.x.hit ? hit.x.delta : 0,
+    dy: hit.y.hit ? hit.y.delta : 0,
+    guides: collectGuides(snapped, others, 0.51, grid?.step),
   }
 }
 
-export function collectGuides(moving: Rect, others: Rect[], eps: number): Guide[] {
+function considerEdge(
+  hit: AxisHit,
+  edge: number,
+  others: Rect[],
+  objectThreshold: number,
+  axis: 'x' | 'y',
+  grid?: GridSnap,
+): AxisHit {
+  let next = hit
+  for (const other of others) {
+    const e = edges(other)
+    const targets = axis === 'x' ? [e.left, e.cx, e.right] : [e.top, e.cy, e.bottom]
+    for (const target of targets) next = consider(next, edge, target, objectThreshold)
+  }
+  if (grid) next = consider(next, edge, nearestGrid(edge, grid.step), grid.threshold)
+  return next
+}
+
+export function snapResize(
+  rect: Rect,
+  handle: ResizeHandle,
+  others: Rect[],
+  objectThreshold: number,
+  grid?: GridSnap,
+): { rect: Rect; guides: Guide[] } {
+  const m = edges(rect)
+  let xHit = emptyHit()
+  let yHit = emptyHit()
+  if (handle.includes('e')) xHit = considerEdge(xHit, m.right, others, objectThreshold, 'x', grid)
+  if (handle.includes('w')) xHit = considerEdge(xHit, m.left, others, objectThreshold, 'x', grid)
+  if (handle.includes('s')) yHit = considerEdge(yHit, m.bottom, others, objectThreshold, 'y', grid)
+  if (handle.includes('n')) yHit = considerEdge(yHit, m.top, others, objectThreshold, 'y', grid)
+
+  let { x, y, w, h } = rect
+  const ratio = rect.w / Math.max(rect.h, 0.0001)
+  const lockAspect = handle.length === 2
+  const useX = xHit.hit && (!lockAspect || !yHit.hit || xHit.dist <= yHit.dist)
+  const useY = yHit.hit && (!lockAspect || !useX)
+
+  if (useX) {
+    if (handle.includes('e')) w = Math.max(MIN_NODE, rect.w + xHit.delta)
+    else {
+      w = Math.max(MIN_NODE, rect.w - xHit.delta)
+      x = rect.x + rect.w - w
+    }
+    if (lockAspect) {
+      h = w / ratio
+      if (handle.includes('n')) y = rect.y + rect.h - h
+    }
+  } else if (useY) {
+    if (handle.includes('s')) h = Math.max(MIN_NODE, rect.h + yHit.delta)
+    else {
+      h = Math.max(MIN_NODE, rect.h - yHit.delta)
+      y = rect.y + rect.h - h
+    }
+    if (lockAspect) {
+      w = h * ratio
+      if (handle.includes('w')) x = rect.x + rect.w - w
+    }
+  }
+
+  const next = { x, y, w, h }
+  return { rect: next, guides: collectGuides(next, others, 0.51, grid?.step) }
+}
+
+export function collectGuides(moving: Rect, others: Rect[], eps: number, step?: number): Guide[] {
   const m = edges(moving)
   const v = new Set<number>()
   const h = new Set<number>()
@@ -92,10 +196,18 @@ export function collectGuides(moving: Rect, others: Rect[], eps: number): Guide[
     for (const ox of xTargets) {
       if (Math.abs(mx - ox) <= eps) v.add(ox)
     }
+    if (step != null) {
+      const g = nearestGrid(mx, step)
+      if (Math.abs(mx - g) <= eps) v.add(g)
+    }
   }
   for (const my of [m.top, m.cy, m.bottom]) {
     for (const oy of yTargets) {
       if (Math.abs(my - oy) <= eps) h.add(oy)
+    }
+    if (step != null) {
+      const g = nearestGrid(my, step)
+      if (Math.abs(my - g) <= eps) h.add(g)
     }
   }
 

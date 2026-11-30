@@ -51,3 +51,5 @@ export type Guide = {
 }
 
 export type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se'
+
+export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error'

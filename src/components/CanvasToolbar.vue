@@ -1,5 +1,21 @@
 <template>
   <div class="toolbar" @pointerdown.stop>
+    <template v-if="saveState !== 'idle'">
+      <button
+        type="button"
+        class="save"
+        :class="saveState"
+        :title="saveTitle"
+        :disabled="saveState !== 'error'"
+        @click="saveState === 'error' && $emit('retry-save')"
+      >
+        <Loading v-if="saveState === 'pending' || saveState === 'saving'" />
+        <CircleCheck v-else-if="saveState === 'saved'" />
+        <WarningFilled v-else-if="saveState === 'error'" />
+        <span>{{ saveLabel }}</span>
+      </button>
+      <span class="split" />
+    </template>
     <button type="button" title="缩小" :disabled="zoom <= minZoom" @click="$emit('zoom-out')">
       <ZoomOut />
     </button>
@@ -38,9 +54,11 @@
 </template>
 
 <script setup lang="ts">
-import { Delete, FullScreen, Grid, QuestionFilled, RefreshLeft, RefreshRight, ZoomIn, ZoomOut } from '@element-plus/icons-vue'
+import { CircleCheck, Delete, FullScreen, Grid, Loading, QuestionFilled, RefreshLeft, RefreshRight, WarningFilled, ZoomIn, ZoomOut } from '@element-plus/icons-vue'
+import { computed } from 'vue'
+import type { SaveState } from '../types'
 
-defineProps<{
+const props = defineProps<{
   zoom: number
   minZoom: number
   maxZoom: number
@@ -49,6 +67,8 @@ defineProps<{
   canRedo: boolean
   helpOpen: boolean
   gridVisible: boolean
+  saveState: SaveState
+  savedAt: number | null
 }>()
 
 defineEmits<{
@@ -61,7 +81,25 @@ defineEmits<{
   delete: []
   'toggle-help': []
   'toggle-grid': []
+  'retry-save': []
 }>()
+
+const saveLabel = computed(() => {
+  if (props.saveState === 'pending' || props.saveState === 'saving') return '保存中'
+  if (props.saveState === 'saved') return '已保存'
+  if (props.saveState === 'error') return '保存失败'
+  return '已保存'
+})
+
+const saveTitle = computed(() => {
+  if (props.saveState === 'error') return '点击重试保存'
+  if (props.saveState === 'pending') return '正在等待写入'
+  if (props.saveState === 'saving') return '正在写入云端'
+  if (props.savedAt) {
+    return `上次保存 ${new Date(props.savedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
+  }
+  return '画布会自动保存'
+})
 </script>
 
 <style scoped lang="less">
@@ -110,11 +148,58 @@ button.on {
   color: var(--accent);
 }
 
+button.save {
+  gap: 5px;
+  min-width: 88px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+  cursor: default;
+
+  &.pending,
+  &.saving {
+    color: var(--color-text);
+
+    :deep(svg) {
+      animation: spin 0.9s linear infinite;
+    }
+  }
+
+  &.saved {
+    color: var(--color-saved);
+  }
+
+  &.error {
+    color: var(--color-danger);
+    cursor: pointer;
+  }
+}
+
+button.save:disabled {
+  opacity: 1;
+}
+
 .zoom {
   min-width: 52px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .save.pending :deep(svg),
+  .save.saving :deep(svg) {
+    animation: none;
+  }
 }
 
 .danger:hover:not(:disabled) {

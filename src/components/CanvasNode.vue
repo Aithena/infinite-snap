@@ -98,9 +98,13 @@ function onPointerDown(event: PointerEvent) {
   cursor: default;
   touch-action: none;
 
-  &.selected {
-    outline: calc(1.5px / var(--zoom)) solid var(--accent);
-    outline-offset: calc(1px / var(--zoom));
+  &.selected::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    border: calc(1.5px / var(--zoom)) solid var(--accent);
+    pointer-events: none;
   }
 }
 

@@ -2,7 +2,7 @@
   <div
     ref="viewportRef"
     class="viewport"
-    :class="{ panning: spaceDown || drag?.type === 'pan', dropping }"
+    :class="{ panning: spaceDown || panKey || drag?.type === 'pan', dropping }"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
@@ -33,7 +33,7 @@
 
     <div v-if="nodes.length === 0 && !loading" class="hint">
       <p>截图或复制图片后，按 <kbd>Ctrl</kbd>+<kbd>V</kbd> 粘贴到画布</p>
-      <p class="sub">也可把图片拖进来 · 滚轮平移 · Ctrl + 滚轮缩放</p>
+      <p class="sub">也可把图片拖进来 · Ctrl + 拖拽平移 · Ctrl + 滚轮缩放</p>
     </div>
 
     <CanvasToolbar
@@ -45,6 +45,8 @@
       :can-redo="canRedo"
       :help-open="helpOpen"
       :grid-visible="gridVisible"
+      :save-state="saveState"
+      :saved-at="savedAt"
       @zoom-in="zoomFromCenter(1.15)"
       @zoom-out="zoomFromCenter(1 / 1.15)"
       @reset="resetZoom"
@@ -54,13 +56,14 @@
       @delete="deleteSelected"
       @toggle-help="helpOpen = !helpOpen"
       @toggle-grid="toggleGrid"
+      @retry-save="persist(true)"
     />
 
     <div v-if="helpOpen" class="help" @pointerdown.stop>
       <h3>快捷键</h3>
       <ul>
         <li><kbd>Ctrl</kbd>+<kbd>V</kbd> 粘贴截图</li>
-        <li><kbd>Space</kbd>+拖拽 / 中键 平移</li>
+        <li><kbd>Ctrl</kbd>+拖拽 / 中键 平移</li>
         <li><kbd>Ctrl</kbd>+滚轮 缩放</li>
         <li>滚轮 / 触控板 平移</li>
         <li>拖动图片时显示对齐线</li>
@@ -70,6 +73,8 @@
         <li><kbd>Ctrl</kbd>+<kbd>0</kbd> 100%</li>
         <li><kbd>Ctrl</kbd>+<kbd>1</kbd> 适应画布</li>
         <li><kbd>G</kbd> 显示 / 隐藏经纬线</li>
+        <li>拖动时吸附经纬线（4px）</li>
+        <li>位置和图片会自动保存</li>
       </ul>
     </div>
 
@@ -87,10 +92,12 @@ import CanvasToolbar from '../components/CanvasToolbar.vue'
 import { cloneNode, fetchBoard, saveBoard, uploadImage } from '../api/board'
 import { useHistory } from '../composables/useHistory'
 import { useViewport } from '../composables/useViewport'
-import type { CanvasNode as SnapNode, Guide, Point, Rect, ResizeHandle } from '../types'
+import type { CanvasNode as SnapNode, Guide, Point, Rect, ResizeHandle, SaveState } from '../types'
 import {
   boundingBox,
   clamp,
+  GRID_SNAP_PX,
+  gridStep,
   imageFilesFromClipboard,
   imageFilesFromList,
   intersects,
@@ -100,6 +107,7 @@ import {
   resizeRect,
   SNAP_PX,
   snapMove,
+  snapResize,
 } from '../utils/geometry'
 
 type Drag =
@@ -118,11 +126,16 @@ const GRID_KEY = 'infinite-snap.grid-visible'
 const gridVisible = ref(localStorage.getItem(GRID_KEY) !== '0')
 const dropping = ref(false)
 const spaceDown = ref(false)
+const panKey = ref(false)
 const drag = ref<Drag | null>(null)
 const lastPointer = ref<Point>({ x: 0, y: 0 })
 let tempSeq = -1
 let saveTimer = 0
 let historyReady = false
+const saveState = ref<SaveState>('idle')
+const savedAt = ref<number | null>(null)
+let saveInFlight = false
+let saveQueued = false
 
 const { camera, setCamera, screenToWorld, worldToScreen, panBy, zoomAt, setZoomAt } = useViewport()
 const { canUndo, canRedo, push, undo, redo, discardLast, reset } = useHistory(nodes)
@@ -163,14 +176,43 @@ function nextZ() {
 
 function persist(immediate = false) {
   window.clearTimeout(saveTimer)
-  const run = () => {
-    const persisted = nodes.value.filter((node) => node.id > 0)
-    void saveBoard({ x: camera.x, y: camera.y, zoom: camera.zoom }, persisted).catch((error: unknown) => {
-      ElMessage.error(error instanceof Error ? error.message : '保存失败')
-    })
+  if (saveState.value !== 'saving' && saveState.value !== 'error') {
+    saveState.value = 'pending'
   }
-  if (immediate) run()
-  else saveTimer = window.setTimeout(run, 400)
+  if (immediate) {
+    void flushSave()
+    return
+  }
+  saveTimer = window.setTimeout(() => {
+    void flushSave()
+  }, 400)
+}
+
+async function flushSave() {
+  if (saveInFlight) {
+    saveQueued = true
+    return
+  }
+  saveInFlight = true
+  saveQueued = false
+  saveState.value = 'saving'
+  try {
+    const persisted = nodes.value.filter((node) => node.id > 0)
+    await saveBoard({ x: camera.x, y: camera.y, zoom: camera.zoom }, persisted)
+    if (!saveQueued) {
+      saveState.value = 'saved'
+      savedAt.value = Date.now()
+    }
+  } catch (error) {
+    saveState.value = 'error'
+    ElMessage.error(error instanceof Error ? error.message : '保存失败')
+  } finally {
+    saveInFlight = false
+    if (saveQueued) {
+      saveQueued = false
+      void flushSave()
+    }
+  }
 }
 
 function selectOnly(ids: number[]) {
@@ -191,6 +233,8 @@ async function loadBoard() {
     setCamera(board.camera)
     reset()
     historyReady = true
+    saveState.value = 'saved'
+    savedAt.value = Date.now()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '无法加载画布，请确认后端已启动')
   } finally {
@@ -201,6 +245,14 @@ async function loadBoard() {
 function toggleGrid() {
   gridVisible.value = !gridVisible.value
   localStorage.setItem(GRID_KEY, gridVisible.value ? '1' : '0')
+}
+
+function currentGridSnap() {
+  if (!gridVisible.value) return undefined
+  return {
+    step: gridStep(camera.zoom),
+    threshold: GRID_SNAP_PX / camera.zoom,
+  }
 }
 
 function zoomFromCenter(factor: number) {
@@ -397,8 +449,12 @@ function pasteAtPointer(files: File[]) {
   void ingestFiles(files, pasteWorldPoint())
 }
 
+function isPanStart(event: PointerEvent) {
+  return event.button === 1 || (event.button === 0 && (spaceDown.value || event.ctrlKey || event.metaKey))
+}
+
 function onNodePointerDown(node: SnapNode, event: PointerEvent, handle: ResizeHandle | null) {
-  if (event.button !== 0 || spaceDown.value) return
+  if (event.button !== 0 || spaceDown.value || event.ctrlKey || event.metaKey) return
   event.stopPropagation()
   event.preventDefault()
   viewportRef.value?.setPointerCapture(event.pointerId)
@@ -436,7 +492,7 @@ function onPointerDown(event: PointerEvent) {
   lastPointer.value = point
   helpOpen.value = false
 
-  if (event.button === 1 || (event.button === 0 && spaceDown.value)) {
+  if (isPanStart(event)) {
     event.preventDefault()
     viewportRef.value.setPointerCapture(event.pointerId)
     drag.value = { type: 'pan', lastX: point.x, lastY: point.y }
@@ -485,7 +541,7 @@ function onPointerMove(event: PointerEvent) {
     const dy = world.y - current.start.y
     const others = nodes.value.filter((node) => !selected.has(node.id))
     const proposed = { ...current.bbox, x: current.bbox.x + dx, y: current.bbox.y + dy }
-    const snapped = snapMove(proposed, others, SNAP_PX / camera.zoom)
+    const snapped = snapMove(proposed, others, SNAP_PX / camera.zoom, currentGridSnap())
     const mx = dx + snapped.dx
     const my = dy + snapped.dy
     if (Math.abs(mx) > 0.01 || Math.abs(my) > 0.01) current.moved = true
@@ -501,12 +557,15 @@ function onPointerMove(event: PointerEvent) {
 
   const node = nodes.value.find((item) => item.id === current.nodeId)
   if (!node) return
+  const others = nodes.value.filter((item) => item.id !== node.id)
   const next = resizeRect(current.handle, current.start, world, current.origin, !event.shiftKey)
-  if (next.w !== current.start.w || next.h !== current.start.h) current.moved = true
-  node.x = next.x
-  node.y = next.y
-  node.w = next.w
-  node.h = next.h
+  const snapped = snapResize(next, current.handle, others, SNAP_PX / camera.zoom, currentGridSnap())
+  if (snapped.rect.w !== current.start.w || snapped.rect.h !== current.start.h) current.moved = true
+  node.x = snapped.rect.x
+  node.y = snapped.rect.y
+  node.w = snapped.rect.w
+  node.h = snapped.rect.h
+  guides.value = snapped.guides
 }
 
 function onPointerUp() {
@@ -547,6 +606,9 @@ function onKeyDown(event: KeyboardEvent) {
     spaceDown.value = true
     event.preventDefault()
     return
+  }
+  if (event.key === 'Control' || event.key === 'Meta') {
+    panKey.value = true
   }
   const meta = event.ctrlKey || event.metaKey
   if (meta && event.key.toLowerCase() === 's') {
@@ -617,6 +679,7 @@ function onKeyDown(event: KeyboardEvent) {
 
 function onKeyUp(event: KeyboardEvent) {
   if (event.code === 'Space') spaceDown.value = false
+  if (event.key === 'Control' || event.key === 'Meta') panKey.value = false
 }
 
 function onPaste(event: ClipboardEvent) {

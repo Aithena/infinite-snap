@@ -22,6 +22,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import type { Camera, Point } from '../types'
+import { gridStep } from '../utils/geometry'
 
 const props = defineProps<{
   camera: Camera
@@ -32,16 +33,7 @@ const rootRef = ref<SVGSVGElement | null>(null)
 const size = reactive({ w: 0, h: 0 })
 let observer: ResizeObserver | null = null
 
-const BASE = 40
-const MIN_SCREEN = 24
 const MAX_LINES = 200
-
-function stepForZoom(zoom: number) {
-  let step = BASE
-  while (step * zoom < MIN_SCREEN) step *= 2
-  while (step * zoom > MIN_SCREEN * 2.4 && step > 10) step /= 2
-  return step
-}
 
 function screenX(worldX: number) {
   return Math.round(props.worldToScreen(worldX, 0).x)
@@ -63,7 +55,7 @@ function ticks(from: number, to: number, step: number) {
 const vertical = computed(() => {
   const { x, zoom } = props.camera
   if (size.w <= 0) return []
-  const step = stepForZoom(zoom)
+  const step = gridStep(zoom)
   const a = (0 - x) / zoom
   const b = (size.w - x) / zoom
   return ticks(Math.min(a, b), Math.max(a, b), step)
@@ -72,7 +64,7 @@ const vertical = computed(() => {
 const horizontal = computed(() => {
   const { y, zoom } = props.camera
   if (size.h <= 0) return []
-  const step = stepForZoom(zoom)
+  const step = gridStep(zoom)
   const a = (0 - y) / zoom
   const b = (size.h - y) / zoom
   return ticks(Math.min(a, b), Math.max(a, b), step)
