@@ -18,7 +18,7 @@
     <div class="world" :style="worldStyle">
       <CanvasNode
         v-for="node in sortedNodes"
-        :key="node.id"
+        :key="node.clientKey || node.id"
         :node="node"
         :selected="selected.has(node.id)"
         :zoom="camera.zoom"
@@ -325,6 +325,7 @@ async function ingestFiles(files: File[], world: Point) {
       z,
       naturalWidth: preview.width,
       naturalHeight: preview.height,
+      clientKey: `paste-${tempId}`,
     })
     createdIds.push(tempId)
     cursorX += size.w + 24
@@ -340,8 +341,12 @@ async function ingestFiles(files: File[], world: Point) {
         naturalHeight: preview.height,
       })
       const index = nodes.value.findIndex((node) => node.id === tempId)
-      if (index >= 0) nodes.value[index] = saved
-      URL.revokeObjectURL(preview.url)
+      if (index >= 0) {
+        nodes.value[index] = { ...saved, src: preview.url, clientKey: nodes.value[index].clientKey }
+        void promoteRemoteSrc(saved.id, saved.src, preview.url)
+      } else {
+        URL.revokeObjectURL(preview.url)
+      }
       const selIndex = createdIds.indexOf(tempId)
       if (selIndex >= 0) createdIds[selIndex] = saved.id
     } catch (error) {
@@ -353,6 +358,26 @@ async function ingestFiles(files: File[], world: Point) {
 
   selectOnly(createdIds.filter((id) => nodes.value.some((node) => node.id === id)))
   persist(true)
+}
+
+async function promoteRemoteSrc(id: number, remote: string, blob: string) {
+  try {
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = remote
+    if (img.decode) await img.decode()
+    else {
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve()
+        img.onerror = () => reject()
+      })
+    }
+  } catch {
+    // fall through and still point at the remote url
+  }
+  const node = nodes.value.find((item) => item.id === id)
+  if (node && node.src === blob) node.src = remote
+  URL.revokeObjectURL(blob)
 }
 
 function pasteWorldPoint(): Point {

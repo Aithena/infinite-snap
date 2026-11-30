@@ -25,6 +25,7 @@ export type CanvasNode = {
   z: number
   naturalWidth: number
   naturalHeight: number
+  clientKey?: string
 }
 
 export type BoardState = {

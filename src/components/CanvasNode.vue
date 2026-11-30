@@ -1,11 +1,21 @@
 <template>
   <div
     class="node"
-    :class="{ selected }"
+    :class="{ selected, waiting: !ready }"
     :style="style"
     @pointerdown="onPointerDown"
   >
-    <img :src="node.src" alt="" draggable="false" decoding="async" />
+    <div class="frame">
+      <div v-if="!ready" class="skeleton" />
+      <img
+        v-if="shownSrc"
+        :src="shownSrc"
+        class="photo"
+        :class="{ visible: ready }"
+        alt=""
+        draggable="false"
+      />
+    </div>
     <template v-if="selected && !movingGroup">
       <i class="handle nw" data-handle="nw" />
       <i class="handle ne" data-handle="ne" />
@@ -16,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { CanvasNode, ResizeHandle } from '../types'
 
 const props = defineProps<{
@@ -30,6 +40,10 @@ const emit = defineEmits<{
   pointerdown: [event: PointerEvent, handle: ResizeHandle | null]
 }>()
 
+const shownSrc = ref('')
+const ready = ref(false)
+let loadGen = 0
+
 const style = computed(() => ({
   left: props.node.x + 'px',
   top: props.node.y + 'px',
@@ -38,6 +52,36 @@ const style = computed(() => ({
   zIndex: props.node.z,
   '--zoom': String(props.zoom),
 }))
+
+async function reveal(src: string) {
+  const mine = ++loadGen
+  const img = new Image()
+  img.decoding = 'async'
+  img.src = src
+  try {
+    if (img.decode) await img.decode()
+    else {
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve()
+        img.onerror = () => reject()
+      })
+    }
+  } catch {
+    // still swap in so the node is not stuck on skeleton
+  }
+  if (mine !== loadGen) return
+  shownSrc.value = src
+  ready.value = true
+}
+
+watch(
+  () => props.node.src,
+  (src) => {
+    if (!src) return
+    void reveal(src)
+  },
+  { immediate: true },
+)
 
 function onPointerDown(event: PointerEvent) {
   if (event.button !== 0) return
@@ -54,19 +98,57 @@ function onPointerDown(event: PointerEvent) {
   cursor: default;
   touch-action: none;
 
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.06),
-      0 10px 28px rgba(0, 0, 0, 0.08);
-  }
-
   &.selected {
     outline: calc(1.5px / var(--zoom)) solid var(--accent);
     outline-offset: calc(1px / var(--zoom));
+  }
+}
+
+.frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #f2f2f2;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 10px 28px rgba(0, 0, 0, 0.08);
+}
+
+.skeleton {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, #efefef 8%, #f7f7f7 18%, #efefef 33%);
+  background-size: 200% 100%;
+  animation: shimmer 1.1s linear infinite;
+}
+
+.photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.photo.visible {
+  opacity: 1;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+
+  .photo {
+    transition: none;
   }
 }
 
@@ -78,6 +160,7 @@ function onPointerDown(event: PointerEvent) {
   border: calc(1.5px / var(--zoom)) solid var(--accent);
   border-radius: calc(1.5px / var(--zoom));
   box-sizing: border-box;
+  z-index: 1;
 }
 
 .nw {
