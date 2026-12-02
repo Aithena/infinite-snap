@@ -10,6 +10,6 @@ alwaysApply: true
 1. 先读根目录 `AGENTS.md`（项目地图）。
 2. 按其中表格打开对应文件，不要 glob 整个仓库。
 
-速查：画布 `src/views/CanvasView.vue`；对齐 `src/utils/geometry.ts`；工具栏 `src/components/CanvasToolbar.vue`；HTTP `server/index.ts`；SQLite `server/db.ts`；CF `worker/index.ts`。
+速查：画布 `src/views/canvas-view.vue`；对齐 `src/utils/geometry.ts`；工具栏 `src/components/canvas-toolbar.vue`；HTTP `server/index.ts`；SQLite `server/db.ts`；CF `worker/index.ts`。
 
 端口：web `18910`，API `18710`。本机数据在 `data/snap.db`。正式站 `https://snap.awall.cc`。

@@ -86,13 +86,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage } from 'element-plus'
-import AlignmentGuides from '../components/AlignmentGuides.vue'
-import CanvasGrid from '../components/CanvasGrid.vue'
-import CanvasNode from '../components/CanvasNode.vue'
-import CanvasToolbar from '../components/CanvasToolbar.vue'
+import AlignmentGuides from '../components/alignment-guides.vue'
+import CanvasGrid from '../components/canvas-grid.vue'
+import CanvasNode from '../components/canvas-node.vue'
+import CanvasToolbar from '../components/canvas-toolbar.vue'
 import { cloneNode, fetchBoard, saveBoard, uploadImage } from '../api/board'
-import { useHistory } from '../composables/useHistory'
-import { useViewport } from '../composables/useViewport'
+import { useHistory } from '../composables/use-history'
+import { useViewport } from '../composables/use-viewport'
 import type { CanvasNode as SnapNode, Guide, Point, Rect, ResizeHandle, SaveState } from '../types'
 import {
   boundingBox,

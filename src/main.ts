@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import App from './App.vue'
+import App from './app.vue'
 import './styles/tokens.less'
 import './styles/base.less'
 import './styles/element.less'

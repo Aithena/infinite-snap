@@ -3,5 +3,5 @@
 </template>
 
 <script setup lang="ts">
-import CanvasView from './views/CanvasView.vue'
+import CanvasView from './views/canvas-view.vue'
 </script>

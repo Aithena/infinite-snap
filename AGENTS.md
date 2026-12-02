@@ -25,12 +25,12 @@
 
 | 要改什么 | 先读 |
 | --- | --- |
-| 画布交互 / 粘贴 / 快捷键 | `src/views/CanvasView.vue` |
-| 平移缩放 | `src/composables/useViewport.ts` |
-| 对齐线 / 几何 | `src/utils/geometry.ts` → `src/components/AlignmentGuides.vue` |
-| 图片节点 / 控制点 | `src/components/CanvasNode.vue` |
-| 右上角工具栏 | `src/components/CanvasToolbar.vue` |
-| 撤销 | `src/composables/useHistory.ts` |
+| 画布交互 / 粘贴 / 快捷键 | `src/views/canvas-view.vue` |
+| 平移缩放 | `src/composables/use-viewport.ts` |
+| 对齐线 / 几何 | `src/utils/geometry.ts` → `src/components/alignment-guides.vue` |
+| 图片节点 / 控制点 | `src/components/canvas-node.vue` |
+| 右上角工具栏 | `src/components/canvas-toolbar.vue` |
+| 撤销 | `src/composables/use-history.ts` |
 | API 客户端 | `src/api/board.ts` → `src/api/client.ts` |
 | HTTP 入口（本机） | `server/index.ts` |
 | SQLite | `server/db.ts` → `server/board.ts` |
@@ -43,6 +43,7 @@
 
 ## 约定
 
+- `src/` 文件名一律 kebab-case：`canvas-view.vue`、`use-viewport.ts`。禁止 `CanvasView.vue`、`useViewport.ts`
 - API 一律 `{ success: true, data }` / `{ success: false, message }`
 - 画布状态 debounce 400ms 自动保存；`PUT /api/board` 按节点列表全量对齐（可撤销删除）
 - 本机轨：不要引入路由、Pinia、ORM；CF 轨用 D1/R2，与本机库分开

@@ -1,0 +1,25 @@
+---
+description: src 与前端新文件一律 kebab-case，禁止 PascalCase / camelCase 文件名
+alwaysApply: true
+---
+
+# 文件命名：kebab-case
+
+新建、重命名、脚手架整个项目时，**路径和文件名**用小写加连字符。
+
+- 正确：`src/views/canvas-view.vue`、`src/composables/use-viewport.ts`、`src/components/alignment-guides.vue`、`src/app.vue`
+- 禁止：`CanvasView.vue`、`useViewport.ts`、`AlignmentGuides.vue`、`App.vue`
+
+适用范围：`src/` 下全部文件（含 vue / ts / less），以及本仓库里 AI 新写的前端模块。目录名同样 kebab-case。
+
+不要改的：
+
+- TypeScript / Vue **标识符**仍按语言惯例：类型 `CanvasNode`、函数 `useViewport()`、模板里组件标签 `<CanvasView />`
+- 单词语小写文件可保持：`main.ts`、`geometry.ts`、`index.ts`
+
+导入路径必须跟文件名一致：
+
+```ts
+import CanvasView from './views/canvas-view.vue'
+import { useViewport } from '../composables/use-viewport'
+```
