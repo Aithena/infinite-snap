@@ -68,7 +68,8 @@
         <li>滚轮 / 触控板 平移</li>
         <li>拖动图片时显示对齐线</li>
         <li><kbd>Delete</kbd> 删除选中</li>
-        <li><kbd>Ctrl</kbd>+<kbd>D</kbd> 复制</li>
+        <li><kbd>Ctrl</kbd>+<kbd>C</kbd> 复制选中图片</li>
+        <li><kbd>Ctrl</kbd>+<kbd>D</kbd> 复制节点</li>
         <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销</li>
         <li><kbd>Ctrl</kbd>+<kbd>0</kbd> 100%</li>
         <li><kbd>Ctrl</kbd>+<kbd>1</kbd> 适应画布</li>
@@ -311,6 +312,55 @@ function deleteSelected() {
   selected.clear()
   if (nodes.value.length === 0) setCamera({ x: 0, y: 0, zoom: 1 })
   persist(true)
+}
+
+async function asPngBlob(blob: Blob) {
+  if (blob.type === 'image/png') return blob
+  const url = URL.createObjectURL(blob)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('无法写入剪贴板')
+    ctx.drawImage(img, 0, 0)
+    const png = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((next) => (next ? resolve(next) : reject(new Error('无法写入剪贴板'))), 'image/png')
+    })
+    return png
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+async function copySelectedImage() {
+  const targets = nodes.value.filter((node) => selected.has(node.id) && node.src)
+  if (targets.length === 0) return
+  if (targets.length > 1) {
+    ElMessage.warning('一次只能复制一张图')
+    return
+  }
+  if (!navigator.clipboard?.write) {
+    ElMessage.error('当前浏览器不支持复制图片')
+    return
+  }
+  const src = targets[0].src
+  try {
+    const item = new ClipboardItem({
+      'image/png': (async () => {
+        const res = await fetch(src)
+        if (!res.ok) throw new Error('无法读取图片')
+        return asPngBlob(await res.blob())
+      })(),
+    })
+    await navigator.clipboard.write([item])
+    ElMessage.success('已复制')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '复制失败')
+  }
 }
 
 async function duplicateSelected() {
@@ -629,6 +679,12 @@ function onKeyDown(event: KeyboardEvent) {
   if (meta && event.key.toLowerCase() === 'a') {
     event.preventDefault()
     selectOnly(nodes.value.map((node) => node.id))
+    return
+  }
+  if (meta && !event.shiftKey && event.key.toLowerCase() === 'c') {
+    if (selected.size === 0) return
+    event.preventDefault()
+    void copySelectedImage()
     return
   }
   if (meta && event.key.toLowerCase() === 'd') {
